@@ -1,8 +1,57 @@
 import { createClient } from '@supabase/supabase-js';
 import { config } from './config.js';
 
+// ---------------------------------------------------------------------------
+// Reintentos ante fallas transitorias de red/gateway.
+//
+// Un solo 522 de Cloudflare (no pudo conectar con el servidor de Supabase)
+// tiraba el job entero (run #126, 2026-11-21, en el upsert de releases).
+//
+// - Pedidos repetibles sin efecto extra (lecturas, upserts con
+//   merge-duplicates, deletes, RPC de refresh): se reintentan ante cualquier
+//   5xx de gateway o error de red.
+// - Inserts simples (awards, award_items): solo si la conexión nunca llegó al
+//   servidor (521/522/523). Si el insert pudo haberse aplicado, reintentarlo
+//   duplicaría items, así que en ese caso falla como antes.
+// El 500 es un error real de PostgREST (constraint, timeout de statement…) y
+// no se reintenta.
+// ---------------------------------------------------------------------------
+
+const SIN_CONEXION = new Set([521, 522, 523]);
+const GATEWAY = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
+const ESPERAS_MS = [2_000, 5_000, 15_000, 30_000];
+
+function esRepetible(init: RequestInit | undefined): boolean {
+  const metodo = (init?.method ?? 'GET').toUpperCase();
+  if (metodo === 'GET' || metodo === 'HEAD' || metodo === 'DELETE') return true;
+  const prefer = new Headers(init?.headers).get('Prefer') ?? '';
+  return prefer.includes('resolution=merge-duplicates');
+}
+
+const fetchConReintentos: typeof fetch = async (input, init) => {
+  const url = String(input instanceof Request ? input.url : input);
+  const repetible = esRepetible(init) || url.includes('/rest/v1/rpc/refresh_dash');
+  for (let intento = 0; ; intento++) {
+    let motivo: string;
+    try {
+      const res = await fetch(input, init);
+      const reintentar = repetible ? GATEWAY.has(res.status) : SIN_CONEXION.has(res.status);
+      if (!reintentar || intento >= ESPERAS_MS.length) return res;
+      motivo = `HTTP ${res.status}`;
+    } catch (err) {
+      if (!repetible || intento >= ESPERAS_MS.length) throw err;
+      motivo = (err as Error).message;
+    }
+    const espera = ESPERAS_MS[intento];
+    const ruta = new URL(url).pathname;
+    console.warn(`  ↻ ${init?.method ?? 'GET'} ${ruta}: ${motivo}; reintento en ${espera / 1000} s`);
+    await new Promise((r) => setTimeout(r, espera));
+  }
+};
+
 export const supabase = createClient(config.supabaseUrl, config.supabaseServiceKey, {
   auth: { persistSession: false },
+  global: { fetch: fetchConReintentos },
 });
 
 // ---------------------------------------------------------------------------

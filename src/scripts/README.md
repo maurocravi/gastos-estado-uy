@@ -137,6 +137,12 @@ Al final, `normalize` recalcula las seis vistas materializadas llamando a
   timeout`. Se subió a `15min`. Poner un `SET statement_timeout` en la función
   no sirve: Postgres arma ese timer al empezar la llamada.
 
+Además, el cliente de Supabase (`db.ts`) reintenta hasta 4 veces (2, 5, 15 y
+30 s) las fallas transitorias de gateway o de red, y cada reintento se ve en el
+log como `↻`. Los upserts, deletes y lecturas se reintentan ante cualquier
+502/503/504/52x. Los inserts simples solo ante 521/522/523 (la conexión no
+llegó), para no duplicar `award_items`.
+
 `normalize` imprime cuánto tarda cada vista. Si alguna se acerca a los 120 s,
 hay que partirla o hacerla más liviana.
 - Las vistas se refrescan con `concurrently` (todas tienen índice único, salvo
