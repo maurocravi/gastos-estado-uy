@@ -123,6 +123,26 @@ vuelve a pedir: es incremental y reanudable. El título nunca pisa al del feed.
 Como el título alimenta `dash_compras` (el filtro «tipo» y el buscador),
 después va `npm run normalize` o `select refresh_dash();`.
 
+## Refresh de las vistas `dash_*` y timeouts
+
+Al final, `normalize` recalcula las seis vistas materializadas llamando a
+`rpc/refresh_dash_vista` **una vez por vista**. Todas juntas ya tardan ~2 min
+(nov 2026), y hay dos límites:
+
+- El gateway HTTP de Supabase corta cualquier request a los ~125 s (`504
+  upstream request timeout`). Por eso no se llama `refresh_dash()` por la API:
+  esa función queda para correrla a mano desde el editor SQL.
+- `service_role` tenía `statement_timeout = 120s`. El cron falló todos los
+  días del 16 al 21/11/2026 con `57014 canceling statement due to statement
+  timeout`. Se subió a `15min`. Poner un `SET statement_timeout` en la función
+  no sirve: Postgres arma ese timer al empezar la llamada.
+
+`normalize` imprime cuánto tarda cada vista. Si alguna se acerca a los 120 s,
+hay que partirla o hacerla más liviana.
+- Las vistas se refrescan con `concurrently` (todas tienen índice único, salvo
+  `dash_kpis`, que es mínima). Así el sitio, que lee como `anon` con 3 s de
+  timeout, no queda bloqueado mientras corre el refresh.
+
 ## Type-check
 
 ```bash

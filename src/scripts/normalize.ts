@@ -115,10 +115,25 @@ function awardDate(row: ItemRow): string | null {
 // Refresh de las vistas materializadas dash_* (última etapa del pipeline).
 // ---------------------------------------------------------------------------
 
+// Una request por vista: el gateway HTTP de Supabase corta a los ~125 s y el
+// refresh de todas juntas ya pasa los 2 min (job caído del 16 al 21/11/2026).
+const VISTAS_DASH = [
+  'dash_compras',
+  'dash_adjudicaciones',
+  'dash_gasto_organismo',
+  'dash_gasto_proveedor',
+  'dash_kpis',
+  'dash_productos',
+];
+
 async function refreshDash() {
   console.log('  Refrescando vistas dash_*...');
-  const { error } = await supabase.rpc('refresh_dash');
-  if (error) throw new Error(`refresh_dash: ${error.message}`);
+  for (const vista of VISTAS_DASH) {
+    const t0 = Date.now();
+    const { error } = await supabase.rpc('refresh_dash_vista', { vista });
+    if (error) throw new Error(`refresh_dash_vista(${vista}): ${error.message}`);
+    console.log(`    ${vista} · ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  }
 }
 
 // ---------------------------------------------------------------------------
