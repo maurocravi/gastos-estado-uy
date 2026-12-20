@@ -4,9 +4,11 @@
 name: Actualizar datos y sitio
 
 on:
-  schedule:
-    # 08:00 UTC = 05:00 en Uruguay: ARCE ya publicó el día anterior completo.
-    - cron: '0 8 * * *'
+  # PROYECTO EN PAUSA (2026-12-20): sin actualización automática. Para
+  # reanudar, descomentar las tres líneas de schedule.
+  # schedule:
+  #   # 08:00 UTC = 05:00 en Uruguay: ARCE ya publicó el día anterior completo.
+  #   - cron: '0 8 * * *'
   workflow_dispatch:
 
 concurrency:
